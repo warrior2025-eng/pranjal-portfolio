@@ -119,6 +119,7 @@ body.driving #hud{display:flex}
 .row{display:flex;align-items:center;gap:8px;font-size:20px;font-weight:700;margin:2px 0}
 .coin{width:20px;height:20px;border-radius:50%;background:var(--yellow);border:3px solid var(--ink)}
 .flag{width:18px;height:18px;background:var(--red);border:3px solid var(--ink);border-radius:4px 10px 10px 4px}
+.rules{display:flex;gap:10px;font-family:'Nunito';font-size:11px;font-weight:800;color:var(--dim);margin-top:4px}.rules b{color:var(--red);font-size:13px}
 .keys{font-family:'Nunito';font-size:12px;font-weight:700;color:var(--dim);max-width:230px}
 .keys b{color:var(--ink);background:#fff2c2;border:2px solid var(--ink);border-radius:6px;padding:0 5px;margin:0 2px}
 #hud .btn3{font-size:12px;padding:7px 12px}
@@ -541,23 +542,94 @@ function lm(d){
 D.forEach(lm);
 bounce = id => { const L = landmarks[id]; if (L) L.hop = 1; };
 
-/* ---------------- cars ---------------- */
-lbar.style.width = '78%'; lmsg.textContent = 'Starting the traffic...';
-const CN = mobile ? 26 : 48;
-const carBody = new THREE.BoxGeometry(4, 1.6, 2.2); carBody.translate(0, 1.3, 0);
-const carTop = new THREE.BoxGeometry(2.2, 1.2, 1.9); carTop.translate(-.2, 2.6, 0);
-const cars = new THREE.InstancedMesh(carBody, toon(0xffffff), CN), tops = new THREE.InstancedMesh(carTop, toon(0xdff3ff), CN), cOut = new THREE.InstancedMesh(carBody, outlineMat, CN);
+let drv = null;
+/* ---------------- cars + traffic rules ---------------- */
+lbar.style.width = '78%'; lmsg.textContent = 'Switching on traffic lights...';
+// car geometry: side profile extruded with rounded edges
+function carGeos(){
+  const sh = new THREE.Shape(); sh.moveTo(-2.4, .45); sh.lineTo(2.35, .45); sh.quadraticCurveTo(2.6, .5, 2.55, 1.2); sh.lineTo(1.25, 1.42); sh.lineTo(.55, 2.25); sh.lineTo(-1.35, 2.3); sh.lineTo(-2.05, 1.5); sh.lineTo(-2.45, 1.38); sh.closePath();
+  const body = new THREE.ExtrudeGeometry(sh, { depth: 2.2, bevelEnabled: true, bevelThickness: .22, bevelSize: .18, bevelSegments: 3, curveSegments: 6 }); body.translate(0, 0, -1.1);
+  const w = new THREE.Shape(); w.moveTo(1.05, 1.5); w.lineTo(.5, 2.12); w.lineTo(-1.2, 2.16); w.lineTo(-1.8, 1.52); w.closePath();
+  const win = new THREE.ExtrudeGeometry(w, { depth: 2.66, bevelEnabled: false }); win.translate(0, 0, -1.33);
+  const ws = new THREE.Shape(); ws.moveTo(1.28, 1.44); ws.lineTo(.6, 2.24); ws.lineTo(.48, 2.24); ws.lineTo(1.1, 1.44); ws.closePath(); // windscreen strip
+  const wheel = new THREE.CylinderGeometry(.58, .58, .5, 14); wheel.rotateX(Math.PI / 2);
+  const hub = new THREE.CylinderGeometry(.26, .26, .54, 10); hub.rotateX(Math.PI / 2);
+  return { body, win, wheel, hub };
+}
+const CG = carGeos();
+const WHEEL_POS = [[1.55, .58, 1.2], [1.55, .58, -1.2], [-1.5, .58, 1.2], [-1.5, .58, -1.2]];
+
+// lanes: every road, both axes, both directions (keep-left, India style)
+const LANES = [];
+for (const r of ROADS) for (const axis of [0, 1]) for (const dir of [1, -1]) LANES.push({ r, axis, dir, off: r + (axis ? -dir : dir) * 2.2 });
+const PER_LANE = mobile ? 1 : 3, CN = LANES.length * PER_LANE;
+const cars = new THREE.InstancedMesh(CG.body, toon(0xffffff), CN), cOut = new THREE.InstancedMesh(CG.body, outlineMat, CN);
+const cWin = new THREE.InstancedMesh(CG.win, toon(0x35507d), CN);
+const cWheel = new THREE.InstancedMesh(CG.wheel, toon(0x1f2738), CN * 4), cHub = new THREE.InstancedMesh(CG.hub, toon(0xdfe6ee), CN * 4);
 cars.castShadow = !mobile;
 const CAR = [];
-for (let i = 0; i < CN; i++) { const axis = i % 2, lane = ROADS[Math.floor(Math.random() * ROADS.length)], dir = Math.random() < .5 ? 1 : -1;
-  CAR.push({ axis, lane: lane + dir * 2.2, dir, p: (Math.random() - .5) * 460, v: 14 + Math.random() * 12 }); cars.setColorAt(i, cc.set(PAL[i % 7])); }
-scene.add(cOut, cars, tops);
+LANES.forEach((L, li) => { for (let k = 0; k < PER_LANE; k++) {
+  const p = -220 + (k + Math.random() * .5) * (440 / PER_LANE);
+  const i = CAR.length; CAR.push({ lane: L.off, laneId: li, axis: L.axis, dir: L.dir, p, v: 0, want: 11 + Math.random() * 5, roll: 0 });
+  cars.setColorAt(i, cc.set(PAL[i % 7])); } });
+scene.add(cOut, cars, cWin, cWheel, cHub);
+
+// traffic lights at every crossing
+const CROSS = []; for (const x of ROADS) for (const z of ROADS) CROSS.push([x, z]);
+const tlPole = new THREE.CylinderGeometry(.28, .32, 8, 6); tlPole.translate(0, 4, 0);
+const tlBox = new THREE.BoxGeometry(1.1, 3.2, 1.1); tlBox.translate(0, 9.4, 0);
+const tlBulb = new THREE.SphereGeometry(.38, 10, 8);
+const TL = []; // each: [x, z, axisItControls]
+CROSS.forEach(([x, z]) => { TL.push([x + 6, z + 6, 1], [x - 6, z - 6, 1], [x - 6, z + 6, 0], [x + 6, z - 6, 0]); });
+const poles2 = new THREE.InstancedMesh(tlPole, toon(0x3c4a63), TL.length), boxes2 = new THREE.InstancedMesh(tlBox, toon(0x24324a), TL.length);
+const bulbs2 = new THREE.InstancedMesh(tlBulb, new THREE.MeshBasicMaterial({ color: 0xffffff }), TL.length * 3);
+TL.forEach(([x, z, ax], i) => { dm.position.set(x, 0, z); dm.rotation.set(0, ax ? 0 : Math.PI / 2, 0); dm.scale.setScalar(1); dm.updateMatrix(); poles2.setMatrixAt(i, dm.matrix); boxes2.setMatrixAt(i, dm.matrix);
+  for (let k = 0; k < 3; k++) { const face = ax ? 1 : 1; // bulbs on both faces: place at centre front, visible from both directions via sphere poke-through
+    dm.position.set(x, 10.4 - k * 1, z); dm.rotation.set(0, 0, 0); dm.scale.set(1.75, 1, 1.75); dm.updateMatrix(); bulbs2.setMatrixAt(i * 3 + k, dm.matrix); } });
+scene.add(poles2, boxes2, bulbs2);
+const TCYCLE = 16;
+function lightState(axis, t){ const u = t % TCYCLE; // axis 1 (moving along x) goes first
+  const a = axis ? u : (u + 8) % TCYCLE; return a < 6 ? 'g' : a < 7.5 ? 'y' : 'r'; }
+const LCOL = { g: [0x30343f, 0x30343f, 0x2bea6b], y: [0x30343f, 0xffd23f, 0x30343f], r: [0xff3b3b, 0x30343f, 0x30343f] };
+let lastPhase = '';
+function updateLights(t){ const ph = lightState(1, t) + lightState(0, t); if (ph === lastPhase) return; lastPhase = ph;
+  TL.forEach(([x, z, ax], i) => { const st = lightState(ax, t); for (let k = 0; k < 3; k++) bulbs2.setColorAt(i * 3 + k, cc.setHex(LCOL[st][k])); }); bulbs2.instanceColor.needsUpdate = true; }
+
+function carXZ(c){ return c.axis ? [c.p, c.lane] : [c.lane, c.p]; }
 function placeCars(dt, el){
-  CAR.forEach((c, i) => { c.p += c.v * c.dir * dt * (reduce ? 0 : 1); if (c.p > 235) c.p = -235; if (c.p < -235) c.p = 235;
-    const x = c.axis ? c.p : c.lane, z = c.axis ? c.lane : c.p, bob = Math.abs(Math.sin(el * 8 + i)) * .15;
-    dm.position.set(x, bob, z); dm.rotation.set(0, c.axis ? (c.dir > 0 ? 0 : Math.PI) : (c.dir > 0 ? -Math.PI / 2 : Math.PI / 2), 0); dm.scale.setScalar(1); dm.updateMatrix();
-    cars.setMatrixAt(i, dm.matrix); tops.setMatrixAt(i, dm.matrix); dm.scale.set(1.08, 1.12, 1.12); dm.updateMatrix(); cOut.setMatrixAt(i, dm.matrix); });
-  cars.instanceMatrix.needsUpdate = tops.instanceMatrix.needsUpdate = cOut.instanceMatrix.needsUpdate = true;
+  const T = el;
+  // sort cars per lane once per frame for car-following
+  const byLane = {}; CAR.forEach(c => (byLane[c.laneId] = byLane[c.laneId] || []).push(c));
+  for (const id in byLane) byLane[id].sort((a, b) => (a.p - b.p) * a.dir);
+  for (const id in byLane) { const list = byLane[id];
+    list.forEach((c, k) => {
+      let target = c.want;
+      // 1. traffic light ahead
+      const st = lightState(c.axis, T);
+      let next = null; for (const q of ROADS) { const d = (q - c.p) * c.dir; if (d > 0 && (next === null || d < next)) next = d; }
+      if (next !== null) { const toLine = next - 7.5;
+        if (st !== 'g' && toLine > -.3 && toLine < 30 && !(st === 'y' && toLine < 2.5)) target = Math.min(target, Math.max(0, toLine * .9)); }
+      // 2. keep distance from the car ahead (next in list, with wrap)
+      const ahead = list[k + 1] || (list.length > 1 ? list[0] : null);
+      if (ahead) { let gap = (ahead.p - c.p) * c.dir; if (gap < 0) gap += 464; if (gap < 16) target = Math.min(target, Math.max(0, (gap - 7) * 1.4)); }
+      // 3. stop for the player
+      if (drv && drv.on) { const [px, pz] = [drv.x, drv.z], lat = c.axis ? pz : px, lon = c.axis ? px : pz;
+        if (Math.abs(lat - c.lane) < 3.4) { const gap = (lon - c.p) * c.dir; if (gap > 0 && gap < 15) target = Math.min(target, Math.max(0, (gap - 6.5) * 1.4)); } }
+      c.v += (target - c.v) * Math.min(1, dt * (target < c.v ? 5 : 1.6));
+      if (reduce) c.v = 0;
+      c.p += c.v * c.dir * dt;
+      if (c.p * c.dir > 232) c.p = -232 * c.dir;
+      c.roll += c.v * dt / .58;
+      const [x, z] = carXZ(c), yaw = c.axis ? (c.dir > 0 ? 0 : Math.PI) : (c.dir > 0 ? -Math.PI / 2 : Math.PI / 2);
+      const i = CAR.indexOf(c), brake = target < c.v - .5 ? -.02 : 0;
+      dm.position.set(x, 0, z); dm.rotation.set(0, yaw, brake); dm.scale.setScalar(1); dm.updateMatrix();
+      cars.setMatrixAt(i, dm.matrix); cWin.setMatrixAt(i, dm.matrix);
+      dm.scale.set(1.05, 1.07, 1.1); dm.updateMatrix(); cOut.setMatrixAt(i, dm.matrix);
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      WHEEL_POS.forEach(([wx, wy, wz], j) => { dm.position.set(x + wx * cy + wz * sy, wy, z - wx * sy + wz * cy); dm.rotation.set(0, yaw, -c.roll); dm.scale.setScalar(1); dm.updateMatrix(); cWheel.setMatrixAt(i * 4 + j, dm.matrix); cHub.setMatrixAt(i * 4 + j, dm.matrix); });
+    }); }
+  cars.instanceMatrix.needsUpdate = cWin.instanceMatrix.needsUpdate = cOut.instanceMatrix.needsUpdate = cWheel.instanceMatrix.needsUpdate = cHub.instanceMatrix.needsUpdate = true;
+  updateLights(T);
 }
 
 /* ---------------- clouds, birds, balloon, windmills ---------------- */
@@ -662,18 +734,23 @@ function applyNight(dt){
 
 /* ---------------- drive mode ---------------- */
 const player = new THREE.Group();
-{ const b = outlined(new THREE.BoxGeometry(5, 1.6, 2.8), toon(0xff6b6b)); b.position.y = 1.5; player.add(b);
-  const nose = outlined(new THREE.BoxGeometry(1.4, 1, 2.6), toon(0xff6b6b)); nose.position.set(2.8, 1.2, 0); player.add(nose);
-  const t = outlined(new THREE.BoxGeometry(2.6, 1.3, 2.4), toon(0xdff3ff)); t.position.set(-.4, 2.9, 0); player.add(t);
-  const sp = outlined(new THREE.BoxGeometry(.6, .9, 3), toon(0xffd23f)); sp.position.set(-2.6, 2.7, 0); player.add(sp);
-  for (const z of [1, -1]) { const hl = new THREE.Mesh(new THREE.BoxGeometry(.2, .45, .6), new THREE.MeshBasicMaterial({ color: 0xfff6c8 })); hl.position.set(3.55, 1.3, z * .85); player.add(hl);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(.2, .4, .6), new THREE.MeshBasicMaterial({ color: 0xff3b3b })); tl.position.set(-2.55, 1.6, z * .9); player.add(tl); }
+{ const paint = toon(0xff3b5c);
+  const body = outlined(CG.body, paint, 1.04); body.scale.set(1.15, 1.05, 1.12); player.add(body);
+  const win = new THREE.Mesh(CG.win, toon(0x35507d)); win.scale.set(1.15, 1.05, 1.12); player.add(win);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(5.2, .08, .7), toon(0xffffff)); stripe.position.set(.1, 2.62, 0); player.add(stripe);
+  const sp = outlined(new THREE.BoxGeometry(.9, .18, 3.2), toon(0x24324a)); sp.position.set(-2.55, 2.2, 0); player.add(sp);
+  for (const z of [1.1, -1.1]) { const st = new THREE.Mesh(new THREE.BoxGeometry(.18, .7, .18), toon(0x24324a)); st.position.set(-2.55, 1.85, z); player.add(st); }
+  for (const z of [.85, -.85]) { const hl = new THREE.Mesh(new THREE.SphereGeometry(.28, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff6c8 })); hl.position.set(2.95, 1.05, z); hl.scale.set(.6, 1, 1); player.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(.12, .3, .55), new THREE.MeshBasicMaterial({ color: 0xff3b3b })); tl.position.set(-2.85, 1.25, z); player.add(tl); }
+  const grill = new THREE.Mesh(new THREE.BoxGeometry(.1, .3, 1.1), toon(0x24324a)); grill.position.set(2.98, .75, 0); player.add(grill);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(.06, .32, .9), toon(0xffd23f)); plate.position.set(-2.95, .75, 0); player.add(plate);
   player.userData.wheels = [];
-  for (const [x, z] of [[1.7, 1.5], [1.7, -1.5], [-1.6, 1.5], [-1.6, -1.5]]) { const w = outlined(new THREE.CylinderGeometry(.8, .8, .6, 12), toon(0x24324a)); w.rotation.x = Math.PI / 2; w.position.set(x, .8, z); player.add(w); player.userData.wheels.push(w); }
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(.7, 3.2, 10), new THREE.MeshBasicMaterial({ color: 0xff9f43, transparent: true, opacity: .9 })); flame.rotation.z = Math.PI / 2; flame.position.set(-4.2, 1.3, 0); flame.visible = false; player.add(flame);
-  const core = new THREE.Mesh(new THREE.ConeGeometry(.4, 2, 10), new THREE.MeshBasicMaterial({ color: 0xfff4b8 })); core.rotation.z = Math.PI / 2; core.position.set(-3.8, 1.3, 0); flame.add(core); core.position.set(.4, 0, 0);
+  for (const [x, y, z] of WHEEL_POS) { const wg = new THREE.Group(); wg.position.set(x * 1.15, y, z * 1.12);
+    const w = outlined(CG.wheel, toon(0x1f2738), 1.06); const h = new THREE.Mesh(CG.hub, toon(0xdfe6ee)); wg.add(w, h); player.add(wg); player.userData.wheels.push(wg); }
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(.55, 3, 10), new THREE.MeshBasicMaterial({ color: 0xff9f43, transparent: true, opacity: .9 })); flame.rotation.z = Math.PI / 2; flame.position.set(-4.4, .8, 0); flame.visible = false; player.add(flame);
+  const core = new THREE.Mesh(new THREE.ConeGeometry(.3, 1.8, 10), new THREE.MeshBasicMaterial({ color: 0xfff4b8 })); core.position.set(0, .4, 0); flame.add(core);
   player.userData.flame = flame;
-  const head = new THREE.SpotLight(0xfff2c0, 0, 90, .55, .5, 1.2); head.position.set(3, 2, 0); const ht = new THREE.Object3D(); ht.position.set(30, 0, 0); player.add(head, ht); head.target = ht; player.userData.head = head;
+  const head = new THREE.SpotLight(0xfff2c0, 0, 90, .55, .5, 1.2); head.position.set(3, 1.5, 0); const ht = new THREE.Object3D(); ht.position.set(30, 0, 0); player.add(head, ht); head.target = ht; player.userData.head = head;
   player.visible = false; scene.add(player); }
 
 // exhaust puffs
@@ -699,8 +776,8 @@ D.forEach(d => { const g = new THREE.Group(); const cone = outlined(new THREE.Co
 // HUD
 const hud = document.createElement('div'); hud.id = 'hud';
 hud.innerHTML = `<div class="hcard"><div class="spd"><b id="kmh">0</b><span>km/h</span></div><div class="nitro"><i id="nbar"></i></div><small>NITRO</small></div>
-<div class="hcard"><div class="row"><span class="coin"></span><b id="ccount">0/${COINS.length}</b></div><div class="row"><span class="flag"></span><b id="lcount">0/${D.length}</b></div></div>
-<div class="hcard keys" id="hkeys"><b>W A S D</b> drive <b>Shift</b> nitro <b>H</b> horn <b>C</b> camera</div>
+<div class="hcard"><div class="row"><span class="coin"></span><b id="ccount">0/${COINS.length}</b></div><div class="row"><span class="flag"></span><b id="lcount">0/${D.length}</b></div><div class="rules"><span>Red lights <b id="rcount">0</b></span><span>Crashes <b id="xcount">0</b></span></div></div>
+<div class="hcard keys" id="hkeys"><b>W A S D</b> drive <b>Shift</b> nitro <b>H</b> horn <b>C</b> camera. Stop at red lights.</div>
 <button class="btn3" id="mute">Sound On</button><button class="btn3" id="camb">Camera</button>`;
 document.body.appendChild(hud);
 const mm = document.createElement('canvas'); mm.id = 'minimap'; mm.width = mm.height = 180; document.body.appendChild(mm);
@@ -734,7 +811,7 @@ function blip(freq, dur, type = 'sine', vol = .15, slide){ if (!snd.ctx || !snd.
 function horn(){ blip(392, .35, 'square', .08); blip(494, .35, 'square', .06); }
 $('#mute').onclick = () => { snd.on = !snd.on; $('#mute').textContent = snd.on ? 'Sound On' : 'Sound Off'; if (snd.gain) snd.gain.gain.value = 0; };
 
-const drv = { on: false, x: 32.2, z: 40, h: Math.PI / 2, v: 0, keys: {}, seen: {}, visited: {}, nitro: 1, coins: 0, cam: 0, shake: 0, puffT: 0, done: false };
+drv = { on: false, x: 32.2 - 4.4, z: 40, h: Math.PI / 2, v: 0, keys: {}, seen: {}, visited: {}, crashes: 0, redJumps: 0, cross: null, nitro: 1, coins: 0, cam: 0, shake: 0, puffT: 0, done: false };
 window.__drvOn = () => drv.on;
 const keyMap = { ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'back', KeyS: 'back', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'boost' };
 addEventListener('keydown', e => { if (!drv.on) return; if (keyMap[e.code]) { drv.keys[keyMap[e.code]] = true; e.preventDefault(); }
@@ -764,22 +841,29 @@ $('#drive').onclick = () => {
 };
 function driveStep(dt, el){
   const k = drv.keys, boosting = k.boost && drv.nitro > 0 && k.gas;
-  const maxV = boosting ? 58 : 36, acc = k.gas ? (boosting ? 70 : 40) : k.back ? -30 : 0;
+  const offRoad = !onRoad(drv.x, drv.z, 5.6); const maxV = (boosting ? 58 : 36) * (offRoad ? .45 : 1), acc = k.gas ? (boosting ? 70 : 40) : k.back ? -30 : 0;
   drv.nitro = Math.max(0, Math.min(1, drv.nitro + (boosting ? -dt * .35 : dt * .12)));
   drv.v += acc * dt; drv.v *= Math.pow(acc ? .99 : .955, dt * 60); drv.v = Math.max(-16, Math.min(maxV, drv.v));
   const steer = (k.left ? 1 : 0) - (k.right ? 1 : 0), grip = Math.min(1, Math.abs(drv.v) / 6);
   drv.h += steer * dt * 2.3 * grip * Math.sign(drv.v || 1) * (1 - Math.min(.35, Math.abs(drv.v) / 120));
   const nx = drv.x + Math.cos(drv.h) * drv.v * dt, nz = drv.z - Math.sin(drv.h) * drv.v * dt;
   let hit = blocked(nx, nz);
-  if (!hit) for (const c of CAR) { const cx = c.axis ? c.p : c.lane, cz = c.axis ? c.lane : c.p; if (Math.hypot(cx - nx, cz - nz) < 3.6) { hit = true; c.v = Math.max(6, c.v * .6); break; } }
-  if (!hit) { drv.x = nx; drv.z = nz; } else { if (Math.abs(drv.v) > 12) { drv.shake = .5; blip(90, .2, 'square', .12, 50); } drv.v *= -.3; }
+  if (!hit) for (const c of CAR) { const [cx, cz] = carXZ(c); const ddx = Math.abs(cx - nx), ddz = Math.abs(cz - nz); const lx = c.axis ? 3.4 : 1.9, lz = c.axis ? 1.9 : 3.4; if (ddx < lx + 1.4 && ddz < lz + 1.4) { hit = 'car'; break; } }
+  if (!hit) { drv.x = nx; drv.z = nz; } else { if (Math.abs(drv.v) > 8) { drv.shake = .5; blip(90, .2, 'square', .12, 50);
+      if (hit === 'car' && el - (drv.lastCrash || -9) > 1.5) { drv.lastCrash = el; drv.crashes++; showToast('Crash! Keep a safe distance'); } } drv.v *= -.3; }
+  // red light check when entering a crossing
+  let inCross = null; for (const [qx, qz] of CROSS) if (Math.abs(drv.x - qx) < 4.6 && Math.abs(drv.z - qz) < 4.6) { inCross = qx + ',' + qz; break; }
+  if (inCross && inCross !== drv.cross) { const ax = Math.abs(Math.cos(drv.h)) > Math.abs(Math.sin(drv.h)) ? 1 : 0;
+    if (lightState(ax, el) === 'r' && Math.abs(drv.v) > 4) { drv.redJumps++; showToast('Red light jumped! Wait for green'); blip(220, .3, 'sawtooth', .08, 160); } }
+  drv.cross = inCross;
+  if (offRoad && Math.abs(drv.v) > 6 && el - (drv.lastOff || -20) > 8) { drv.lastOff = el; showToast('Stay on the road'); }
   player.position.set(drv.x, Math.abs(Math.sin(el * 14)) * .06 * Math.min(1, Math.abs(drv.v) / 8), drv.z); player.rotation.y = drv.h;
   player.rotation.x = -steer * Math.min(.08, Math.abs(drv.v) / 300);
   player.rotation.z = (acc > 0 ? .03 : acc < 0 ? -.03 : 0) * Math.min(1, Math.abs(drv.v) / 10);
-  player.userData.wheels.forEach(w => w.rotation.y += drv.v * dt * .9);
+  player.userData.wheels.forEach((w, i) => { w.rotation.z -= drv.v * dt / .58; if (i < 2) w.rotation.y = steer * .35; });
   const fl = player.userData.flame; fl.visible = !!boosting; if (boosting) fl.scale.set(1, .8 + Math.random() * .6, 1);
   const fx = Math.cos(drv.h), fz = -Math.sin(drv.h);
-  drv.puffT -= dt; if ((k.gas || boosting) && drv.puffT <= 0) { drv.puffT = boosting ? .03 : .09; puff(drv.x - fx * 3.4, 1.2, drv.z - fz * 3.4, boosting); }
+  drv.puffT -= dt; if ((k.gas || boosting) && drv.puffT <= 0) { drv.puffT = boosting ? .03 : .22; puff(drv.x - fx * 3.4, 1.2, drv.z - fz * 3.4, boosting); }
   // camera modes: chase, far, top
   const cfg = [[24, 12, 8, 3], [40, 22, 10, 2], [6, 70, 0, 0]][drv.cam];
   const want = new THREE.Vector3(drv.x - fx * cfg[0], cfg[1], drv.z - fz * cfg[0]);
@@ -800,12 +884,12 @@ function driveStep(dt, el){
   // engine
   if (snd.gain && snd.on) { const sp = Math.abs(drv.v); snd.eng[0].frequency.value = 55 + sp * 4.2 + (boosting ? 40 : 0); snd.eng[1].frequency.value = 55 + sp * 4.2; snd.filt.frequency.value = 400 + sp * 30; snd.gain.gain.value = .025 + Math.min(.05, sp / 900); }
   // hud
-  $('#kmh').textContent = Math.round(Math.abs(drv.v) * 3.6); $('#nbar').style.width = (drv.nitro * 100) + '%';
+  $('#kmh').textContent = Math.round(Math.abs(drv.v) * 2.2); $('#rcount').textContent = drv.redJumps; $('#xcount').textContent = drv.crashes; $('#nbar').style.width = (drv.nitro * 100) + '%';
   $('#ccount').textContent = drv.coins + '/' + COINS.length; $('#lcount').textContent = Object.keys(drv.visited).length + '/' + D.length;
   drawMap();
 }
 function winCheck(){ if (drv.done) return; if (drv.coins === COINS.length && Object.keys(drv.visited).length === D.length) { drv.done = true;
-  setTimeout(() => { showToast('You explored all of Pranjal City! Now let us talk.', true); confetti(); confetti(); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => blip(f, .3, 'triangle', .12), i * 140)); setTimeout(() => openPanel('contact'), 1800); }, 900); } }
+  setTimeout(() => { showToast(drv.redJumps + drv.crashes === 0 ? 'Perfect driver! You explored all of Pranjal City.' : 'You explored all of Pranjal City! Now let us talk.', true); confetti(); confetti(); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => blip(f, .3, 'triangle', .12), i * 140)); setTimeout(() => openPanel('contact'), 1800); }, 900); } }
 function coinsStep(dt, el){ if (!coins.visible) return;
   COINS.forEach((c, i) => { let s = 1; if (c.got) { c.pop = Math.max(0, c.pop - dt * 3); s = c.pop * 1.6; }
     dm.position.set(c.x, 2.2 + Math.sin(el * 3 + i) * .4 + (c.got ? (1 - c.pop) * 4 : 0), c.z); dm.rotation.set(0, el * 3 + i, 0); dm.scale.setScalar(Math.max(.0001, s)); dm.updateMatrix(); coins.setMatrixAt(i, dm.matrix);
@@ -885,7 +969,7 @@ function loop(){
     const f = Math.sin(el * 12 + i) * .6; const pa = b.geometry.attributes.position; });
   // flap: shared geometry, animate y of wing tips
   { const pa = wingG.attributes.position, f = Math.sin(el * 12) * .9; pa.setY(1, f); pa.setY(2, f); pa.setY(4, f); pa.setY(5, f); pa.needsUpdate = true; }
-  balloon.position.set(Math.cos(el * .08) * 160, 96 + Math.sin(el * .7) * 5, Math.sin(el * .08) * 160); balloon.rotation.y = el * .2;
+  balloon.position.set(Math.cos(el * .08) * 105, 84 + Math.sin(el * .7) * 5, Math.sin(el * .08) * 105); balloon.rotation.y = el * .2;
   mills.forEach((h, i) => h.rotation.z = el * (1.2 + i * .3));
   applyNight(dt);
   blimp.position.set(Math.cos(-el * .06 + 2) * 95, 66 + Math.sin(el * .5) * 3, Math.sin(-el * .06 + 2) * 95); blimp.rotation.y = el * .06 - 2 + Math.PI;
