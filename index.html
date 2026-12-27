@@ -107,6 +107,27 @@ nav button.on{background:var(--c);border-color:var(--ink)}
 .tri{width:0;height:0;border:12px solid transparent}
 .tri.l{border-right:18px solid var(--ink);margin-right:10px}.tri.r{border-left:18px solid var(--ink);margin-left:10px}
 .tri.u{border-bottom:18px solid var(--ink);margin-bottom:10px}.tri.d{border-top:18px solid var(--ink);margin-top:10px}
+.boost,.hornb{font-family:'Fredoka';font-weight:700;font-size:11px;color:var(--ink)}
+#pad .boost{background:var(--orange)}#pad .hornb{background:var(--pink)}
+#hud{position:fixed;left:20px;top:104px;z-index:22;display:none;flex-direction:column;gap:10px;align-items:flex-start}
+body.driving #hud{display:flex}
+.hcard{background:#fff;border:3px solid var(--ink);border-radius:18px;box-shadow:0 5px 0 var(--ink);padding:10px 14px;font-family:'Fredoka'}
+.spd b{font-size:40px;font-weight:700;line-height:1}.spd span{font-weight:600;font-size:14px;margin-left:6px;color:var(--dim)}
+.nitro{width:150px;height:14px;border:3px solid var(--ink);border-radius:10px;overflow:hidden;margin-top:6px;background:#eef2f8}
+.nitro i{display:block;height:100%;background:repeating-linear-gradient(45deg,var(--orange) 0 8px,var(--yellow) 8px 16px);transition:width .1s}
+.hcard small{font-weight:700;font-size:10px;color:var(--dim);letter-spacing:1px}
+.row{display:flex;align-items:center;gap:8px;font-size:20px;font-weight:700;margin:2px 0}
+.coin{width:20px;height:20px;border-radius:50%;background:var(--yellow);border:3px solid var(--ink)}
+.flag{width:18px;height:18px;background:var(--red);border:3px solid var(--ink);border-radius:4px 10px 10px 4px}
+.keys{font-family:'Nunito';font-size:12px;font-weight:700;color:var(--dim);max-width:230px}
+.keys b{color:var(--ink);background:#fff2c2;border:2px solid var(--ink);border-radius:6px;padding:0 5px;margin:0 2px}
+#hud .btn3{font-size:12px;padding:7px 12px}
+#minimap{position:fixed;right:20px;top:96px;z-index:22;display:none;width:180px;height:180px;border-radius:50%;box-shadow:0 6px 0 var(--ink)}
+body.driving #minimap{display:block}
+body.driving #labels{opacity:.85}
+#toast{position:fixed;left:50%;top:22%;transform:translate(-50%,-20px) scale(.9);z-index:40;font-family:'Fredoka';font-weight:700;font-size:22px;background:var(--yellow);border:4px solid var(--ink);border-radius:20px;box-shadow:0 6px 0 var(--ink);padding:12px 22px;opacity:0;pointer-events:none;transition:all .35s cubic-bezier(.3,1.5,.5,1);text-align:center;max-width:90vw}
+#toast.on{opacity:1;transform:translate(-50%,0) scale(1)}
+#toast.big{font-size:28px;background:var(--green)}
 #confetti{position:fixed;inset:0;pointer-events:none;z-index:45;overflow:hidden}
 #confetti i{position:absolute;top:-20px;width:10px;height:16px;border:2px solid var(--ink);border-radius:3px}
 body.night .brand,body.night nav,body.night .hint{background:#1e2552;color:#fff}
@@ -122,6 +143,10 @@ body.night .lbl .t{background:#1e2552;color:#fff;border-color:#0b1030}
   nav{bottom:10px}.hint{bottom:72px;font-size:12px;white-space:normal;width:86vw}
   .hdrr{max-width:46vw;gap:6px}
   #pad{bottom:86px}
+  #hud{top:auto;bottom:250px;left:12px}.keys,#hud .btn3{display:none}.hcard{padding:6px 10px}.spd b{font-size:26px}.nitro{width:100px}
+  #minimap{width:110px;height:110px;top:auto;bottom:250px;right:12px}
+  #toast{font-size:16px}#toast.big{font-size:19px}
+  #pad button{width:56px;height:56px}#pad div{gap:8px}#pad .hornb{display:none}
   #panel{top:auto;height:72vh;left:10px;right:10px;width:auto;bottom:10px;transform:translateY(115%)}
   #panel.open{transform:none}.ph{font-size:25px}
 }
@@ -152,7 +177,7 @@ body.night .lbl .t{background:#1e2552;color:#fff;border-color:#0b1030}
 
 <div class="hint" id="hint">Drag to look around. Scroll to zoom. Tap a building to visit.</div>
 <nav id="nav"></nav>
-<div id="pad"><div><button data-k="left" aria-label="Left"><b class="tri l"></b></button><button data-k="right" aria-label="Right"><b class="tri r"></b></button></div><div><button data-k="back" aria-label="Reverse"><b class="tri d"></b></button><button data-k="gas" class="gas" aria-label="Go"><b class="tri u"></b></button></div></div>
+<div id="pad"><div><button data-k="left" aria-label="Left"><b class="tri l"></b></button><button data-k="right" aria-label="Right"><b class="tri r"></b></button></div><div><button data-k="horn" class="hornb" aria-label="Horn">HORN</button><button data-k="boost" class="boost" aria-label="Nitro">NITRO</button><button data-k="back" aria-label="Reverse"><b class="tri d"></b></button><button data-k="gas" class="gas" aria-label="Go"><b class="tri u"></b></button></div></div>
 <div id="confetti"></div>
 <aside id="panel"><button class="x" id="close" aria-label="Close"><span></span><span></span></button><div class="ptop"></div><div id="pc"></div></aside>
 <div id="fallback"></div>
@@ -637,53 +662,158 @@ function applyNight(dt){
 
 /* ---------------- drive mode ---------------- */
 const player = new THREE.Group();
-{ const b = outlined(new THREE.BoxGeometry(5, 1.8, 2.8), toon(0xff6b6b)); b.position.y = 1.6; player.add(b);
-  const t = outlined(new THREE.BoxGeometry(2.6, 1.4, 2.4), toon(0xdff3ff)); t.position.set(-.3, 3.1, 0); player.add(t);
-  const sign = outlined(new THREE.BoxGeometry(1.6, .9, 1), toon(0xffd23f)); sign.position.set(-.3, 4.2, 0); player.add(sign);
+{ const b = outlined(new THREE.BoxGeometry(5, 1.6, 2.8), toon(0xff6b6b)); b.position.y = 1.5; player.add(b);
+  const nose = outlined(new THREE.BoxGeometry(1.4, 1, 2.6), toon(0xff6b6b)); nose.position.set(2.8, 1.2, 0); player.add(nose);
+  const t = outlined(new THREE.BoxGeometry(2.6, 1.3, 2.4), toon(0xdff3ff)); t.position.set(-.4, 2.9, 0); player.add(t);
+  const sp = outlined(new THREE.BoxGeometry(.6, .9, 3), toon(0xffd23f)); sp.position.set(-2.6, 2.7, 0); player.add(sp);
+  for (const z of [1, -1]) { const hl = new THREE.Mesh(new THREE.BoxGeometry(.2, .45, .6), new THREE.MeshBasicMaterial({ color: 0xfff6c8 })); hl.position.set(3.55, 1.3, z * .85); player.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(.2, .4, .6), new THREE.MeshBasicMaterial({ color: 0xff3b3b })); tl.position.set(-2.55, 1.6, z * .9); player.add(tl); }
   player.userData.wheels = [];
-  for (const [x, z] of [[1.6, 1.5], [1.6, -1.5], [-1.6, 1.5], [-1.6, -1.5]]) { const w = outlined(new THREE.CylinderGeometry(.8, .8, .6, 12), toon(0x24324a)); w.rotation.x = Math.PI / 2; w.position.set(x, .8, z); player.add(w); player.userData.wheels.push(w); }
+  for (const [x, z] of [[1.7, 1.5], [1.7, -1.5], [-1.6, 1.5], [-1.6, -1.5]]) { const w = outlined(new THREE.CylinderGeometry(.8, .8, .6, 12), toon(0x24324a)); w.rotation.x = Math.PI / 2; w.position.set(x, .8, z); player.add(w); player.userData.wheels.push(w); }
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(.7, 3.2, 10), new THREE.MeshBasicMaterial({ color: 0xff9f43, transparent: true, opacity: .9 })); flame.rotation.z = Math.PI / 2; flame.position.set(-4.2, 1.3, 0); flame.visible = false; player.add(flame);
+  const core = new THREE.Mesh(new THREE.ConeGeometry(.4, 2, 10), new THREE.MeshBasicMaterial({ color: 0xfff4b8 })); core.rotation.z = Math.PI / 2; core.position.set(-3.8, 1.3, 0); flame.add(core); core.position.set(.4, 0, 0);
+  player.userData.flame = flame;
+  const head = new THREE.SpotLight(0xfff2c0, 0, 90, .55, .5, 1.2); head.position.set(3, 2, 0); const ht = new THREE.Object3D(); ht.position.set(30, 0, 0); player.add(head, ht); head.target = ht; player.userData.head = head;
   player.visible = false; scene.add(player); }
+
+// exhaust puffs
+const puffs = []; const puffM = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: gradTex, transparent: true });
+for (let i = 0; i < 26; i++) { const p = new THREE.Mesh(new THREE.SphereGeometry(.6, 8, 6), puffM.clone()); p.visible = false; p.userData.life = 0; scene.add(p); puffs.push(p); }
+let puffI = 0;
+function puff(x, y, z, big){ const p = puffs[puffI++ % puffs.length]; p.position.set(x, y, z); p.visible = true; p.userData.life = 1; p.userData.big = big ? 1.8 : 1; p.material.color.setHex(big ? 0xffc97a : 0xffffff); }
+
+// coins along the roads
+const COINS = [];
+for (let i = 0; i < 30; i++) { const r = ROADS[i % ROADS.length], t = (Math.random() - .5) * 400, ax = Math.random() < .5;
+  const x = ax ? t : r + (Math.random() < .5 ? 2.2 : -2.2), z = ax ? r + (Math.random() < .5 ? 2.2 : -2.2) : t;
+  if (Math.hypot(x, z) > 225) { i--; continue; } COINS.push({ x, z, got: false, pop: 0 }); }
+const coinG = new THREE.CylinderGeometry(1.3, 1.3, .35, 20); coinG.rotateX(Math.PI / 2);
+const coins = new THREE.InstancedMesh(coinG, toon(0xffd23f), COINS.length), coinsOut = new THREE.InstancedMesh(coinG, outlineMat, COINS.length);
+coins.visible = coinsOut.visible = false; scene.add(coinsOut, coins);
+
+// mission arrows above landmarks
+const arrows = {};
+D.forEach(d => { const g = new THREE.Group(); const cone = outlined(new THREE.ConeGeometry(2.2, 4, 4), toon(new THREE.Color(d.color))); cone.rotation.x = Math.PI; g.add(cone);
+  g.position.set(d.pos[0], landmarks[d.id].top + 14, d.pos[1]); g.visible = false; scene.add(g); arrows[d.id] = g; });
+
+// HUD
+const hud = document.createElement('div'); hud.id = 'hud';
+hud.innerHTML = `<div class="hcard"><div class="spd"><b id="kmh">0</b><span>km/h</span></div><div class="nitro"><i id="nbar"></i></div><small>NITRO</small></div>
+<div class="hcard"><div class="row"><span class="coin"></span><b id="ccount">0/${COINS.length}</b></div><div class="row"><span class="flag"></span><b id="lcount">0/${D.length}</b></div></div>
+<div class="hcard keys" id="hkeys"><b>W A S D</b> drive <b>Shift</b> nitro <b>H</b> horn <b>C</b> camera</div>
+<button class="btn3" id="mute">Sound On</button><button class="btn3" id="camb">Camera</button>`;
+document.body.appendChild(hud);
+const mm = document.createElement('canvas'); mm.id = 'minimap'; mm.width = mm.height = 180; document.body.appendChild(mm);
+const toast = document.createElement('div'); toast.id = 'toast'; document.body.appendChild(toast);
+function showToast(t, big){ toast.textContent = t; toast.className = big ? 'big on' : 'on'; clearTimeout(toast._t); toast._t = setTimeout(() => toast.className = '', big ? 3200 : 1600); }
+
+// minimap static layer
+const mmBase = document.createElement('canvas'); mmBase.width = mmBase.height = 180;
+function drawBase(){ const g = mmBase.getContext('2d'), S = 180 / 480; g.clearRect(0, 0, 180, 180);
+  g.save(); g.beginPath(); g.arc(90, 90, 86, 0, 6.29); g.clip(); g.fillStyle = '#7ed957'; g.fillRect(0, 0, 180, 180);
+  g.fillStyle = '#5b6577'; for (const r of ROADS) { g.fillRect(90 + r * S - 2, 0, 4, 180); g.fillRect(0, 90 + r * S - 2, 180, 4); }
+  for (const b of HB) { g.fillStyle = '#' + new THREE.Color(b.col).getHexString(); g.fillRect(90 + (b.x - b.w / 2) * S, 90 + (b.z - b.w / 2) * S, b.w * S, b.w * S); }
+  g.restore(); }
+drawBase();
+function drawMap(){ const g = mm.getContext('2d'), S = 180 / 480; g.clearRect(0, 0, 180, 180); g.drawImage(mmBase, 0, 0);
+  for (const c of COINS) if (!c.got) { g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(90 + c.x * S, 90 + c.z * S, 2.2, 0, 6.29); g.fill(); }
+  for (const d of D) { g.fillStyle = d.color; g.strokeStyle = '#24324a'; g.lineWidth = 2; g.beginPath(); g.arc(90 + d.pos[0] * S, 90 + d.pos[1] * S, drv.visited[d.id] ? 4 : 6, 0, 6.29); g.fill(); g.stroke(); }
+  g.save(); g.translate(90 + drv.x * S, 90 + drv.z * S); g.rotate(-drv.h); g.fillStyle = '#ff3b3b'; g.strokeStyle = '#fff'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(8, 0); g.lineTo(-5, 5); g.lineTo(-2, 0); g.lineTo(-5, -5); g.closePath(); g.fill(); g.stroke(); g.restore();
+  g.lineWidth = 4; g.strokeStyle = '#24324a'; g.beginPath(); g.arc(90, 90, 86, 0, 6.29); g.stroke(); }
+
+// sound (Web Audio, made on the fly, starts on Drive click)
+const snd = { ctx: null, on: true, eng: null, gain: null, filt: null };
+function audioInit(){ if (snd.ctx) return; try { const A = window.AudioContext || window.webkitAudioContext; snd.ctx = new A();
+  const o = snd.ctx.createOscillator(), o2 = snd.ctx.createOscillator(), f = snd.ctx.createBiquadFilter(), g = snd.ctx.createGain();
+  o.type = 'sawtooth'; o2.type = 'square'; o2.detune.value = -1200; f.type = 'lowpass'; f.frequency.value = 500; g.gain.value = 0;
+  o.connect(f); o2.connect(f); f.connect(g); g.connect(snd.ctx.destination); o.start(); o2.start(); snd.eng = [o, o2]; snd.gain = g; snd.filt = f; } catch (e) {} }
+function blip(freq, dur, type = 'sine', vol = .15, slide){ if (!snd.ctx || !snd.on) return; const t = snd.ctx.currentTime, o = snd.ctx.createOscillator(), g = snd.ctx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g); g.connect(snd.ctx.destination); o.start(t); o.stop(t + dur); }
+function horn(){ blip(392, .35, 'square', .08); blip(494, .35, 'square', .06); }
+$('#mute').onclick = () => { snd.on = !snd.on; $('#mute').textContent = snd.on ? 'Sound On' : 'Sound Off'; if (snd.gain) snd.gain.gain.value = 0; };
+
+const drv = { on: false, x: 32.2, z: 40, h: Math.PI / 2, v: 0, keys: {}, seen: {}, visited: {}, nitro: 1, coins: 0, cam: 0, shake: 0, puffT: 0, done: false };
 window.__drvOn = () => drv.on;
-const drv = { on: false, x: 30 + 2.2, z: 40, h: -Math.PI / 2, v: 0, keys: {}, seen: {} };
-const keyMap = { ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'back', KeyS: 'back', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
-addEventListener('keydown', e => { if (!drv.on || !keyMap[e.code]) return; drv.keys[keyMap[e.code]] = true; e.preventDefault(); });
+const keyMap = { ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'back', KeyS: 'back', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'boost' };
+addEventListener('keydown', e => { if (!drv.on) return; if (keyMap[e.code]) { drv.keys[keyMap[e.code]] = true; e.preventDefault(); }
+  if (e.code === 'KeyH' && !e.repeat) horn(); if (e.code === 'KeyC' && !e.repeat) drv.cam = (drv.cam + 1) % 3; });
 addEventListener('keyup', e => { if (keyMap[e.code]) drv.keys[keyMap[e.code]] = false; });
+$('#camb').onclick = () => drv.cam = (drv.cam + 1) % 3;
 document.querySelectorAll('#pad button').forEach(b => { const k = b.dataset.k;
-  const on = e => { e.preventDefault(); drv.keys[k] = true; b.classList.add('dn'); }, off = e => { drv.keys[k] = false; b.classList.remove('dn'); };
+  const on = e => { e.preventDefault(); if (k === 'horn') { horn(); return; } drv.keys[k] = true; b.classList.add('dn'); }, off = () => { drv.keys[k] = false; b.classList.remove('dn'); };
   b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off); });
 function blocked(x, z){
   if (Math.hypot(x, z) > 238) return true;
   for (const b of HB) if (Math.abs(b.x - x) < b.w / 2 + 2 && Math.abs(b.z - z) < b.w / 2 + 2) return true;
   for (const d of D) if (Math.hypot(d.pos[0] - x, d.pos[1] - z) < 13) return true;
   for (const b of BOARDS) if (Math.hypot(b.p[0] - x, b.p[1] - z) < 4) return true;
+  for (const t of TR) if (Math.hypot(t.x - x, t.z - z) < 1.8) return true;
   return false; }
 $('#drive').onclick = () => {
-  drv.on = !drv.on; stopTour(); closePanel();
+  drv.on = !drv.on; stopTour(); closePanel(); audioInit(); if (snd.ctx && snd.ctx.state === 'suspended') snd.ctx.resume();
   $('#drive').textContent = drv.on ? 'Exit Drive' : 'Drive';
-  player.visible = drv.on; controls.enabled = !drv.on; controls.autoRotate = !drv.on && !reduce;
+  player.visible = coins.visible = coinsOut.visible = drv.on; controls.enabled = !drv.on; controls.autoRotate = !drv.on && !reduce;
+  Object.values(arrows).forEach((a, i) => a.visible = drv.on && !drv.visited[D[i].id]);
+  document.body.classList.toggle('driving', drv.on);
   $('#pad').classList.toggle('on', drv.on && (mobile || matchMedia('(pointer:coarse)').matches));
-  const hint = $('#hint'); hint.style.opacity = 1;
-  hint.textContent = drv.on ? (mobile ? 'Use the buttons to drive. Reach a landmark to open it.' : 'Drive with W A S D or the arrow keys. Reach a landmark to open it.') : 'Drag to look around. Scroll to zoom. Tap a building to visit.';
-  if (!drv.on) { controls.target.set(drv.x, 6, drv.z); }
+  const hint = $('#hint'); hint.style.opacity = drv.on ? 0 : 1; hint.textContent = 'Drag to look around. Scroll to zoom. Tap a building to visit.';
+  if (drv.on) showToast('Collect the coins and visit all ' + D.length + ' landmarks!', true);
+  else { controls.target.set(drv.x, 6, drv.z); if (snd.gain) snd.gain.gain.value = 0; camera.fov = 50; camera.updateProjectionMatrix(); }
 };
-function driveStep(dt){
-  const k = drv.keys, acc = k.gas ? 38 : k.back ? -26 : 0;
-  drv.v += acc * dt; drv.v *= Math.pow(acc ? .985 : .94, dt * 60); drv.v = Math.max(-16, Math.min(34, drv.v));
-  const steer = (k.left ? 1 : 0) - (k.right ? 1 : 0);
-  drv.h += steer * dt * 2.2 * Math.min(1, Math.abs(drv.v) / 6) * Math.sign(drv.v || 1);
+function driveStep(dt, el){
+  const k = drv.keys, boosting = k.boost && drv.nitro > 0 && k.gas;
+  const maxV = boosting ? 58 : 36, acc = k.gas ? (boosting ? 70 : 40) : k.back ? -30 : 0;
+  drv.nitro = Math.max(0, Math.min(1, drv.nitro + (boosting ? -dt * .35 : dt * .12)));
+  drv.v += acc * dt; drv.v *= Math.pow(acc ? .99 : .955, dt * 60); drv.v = Math.max(-16, Math.min(maxV, drv.v));
+  const steer = (k.left ? 1 : 0) - (k.right ? 1 : 0), grip = Math.min(1, Math.abs(drv.v) / 6);
+  drv.h += steer * dt * 2.3 * grip * Math.sign(drv.v || 1) * (1 - Math.min(.35, Math.abs(drv.v) / 120));
   const nx = drv.x + Math.cos(drv.h) * drv.v * dt, nz = drv.z - Math.sin(drv.h) * drv.v * dt;
-  if (!blocked(nx, nz)) { drv.x = nx; drv.z = nz; } else drv.v *= -.3;
-  player.position.set(drv.x, 0, drv.z); player.rotation.y = drv.h;
-  player.rotation.z = Math.sin(performance.now() / 90) * .015 * Math.min(1, Math.abs(drv.v) / 10);
+  let hit = blocked(nx, nz);
+  if (!hit) for (const c of CAR) { const cx = c.axis ? c.p : c.lane, cz = c.axis ? c.lane : c.p; if (Math.hypot(cx - nx, cz - nz) < 3.6) { hit = true; c.v = Math.max(6, c.v * .6); break; } }
+  if (!hit) { drv.x = nx; drv.z = nz; } else { if (Math.abs(drv.v) > 12) { drv.shake = .5; blip(90, .2, 'square', .12, 50); } drv.v *= -.3; }
+  player.position.set(drv.x, Math.abs(Math.sin(el * 14)) * .06 * Math.min(1, Math.abs(drv.v) / 8), drv.z); player.rotation.y = drv.h;
+  player.rotation.x = -steer * Math.min(.08, Math.abs(drv.v) / 300);
+  player.rotation.z = (acc > 0 ? .03 : acc < 0 ? -.03 : 0) * Math.min(1, Math.abs(drv.v) / 10);
   player.userData.wheels.forEach(w => w.rotation.y += drv.v * dt * .9);
+  const fl = player.userData.flame; fl.visible = !!boosting; if (boosting) fl.scale.set(1, .8 + Math.random() * .6, 1);
   const fx = Math.cos(drv.h), fz = -Math.sin(drv.h);
-  const want = new THREE.Vector3(drv.x - fx * 24, 13, drv.z - fz * 24);
-  camera.position.lerp(want, 1 - Math.pow(.02, dt));
-  camera.lookAt(drv.x + fx * 8, 3, drv.z + fz * 8);
+  drv.puffT -= dt; if ((k.gas || boosting) && drv.puffT <= 0) { drv.puffT = boosting ? .03 : .09; puff(drv.x - fx * 3.4, 1.2, drv.z - fz * 3.4, boosting); }
+  // camera modes: chase, far, top
+  const cfg = [[24, 12, 8, 3], [40, 22, 10, 2], [6, 70, 0, 0]][drv.cam];
+  const want = new THREE.Vector3(drv.x - fx * cfg[0], cfg[1], drv.z - fz * cfg[0]);
+  camera.position.lerp(want, 1 - Math.pow(.015, dt));
+  if (drv.shake > 0) { drv.shake -= dt; camera.position.x += (Math.random() - .5) * drv.shake * 2; camera.position.y += (Math.random() - .5) * drv.shake * 2; }
+  camera.lookAt(drv.x + fx * cfg[2], cfg[3], drv.z + fz * cfg[2]);
+  const fov = 50 + Math.max(0, drv.v - 20) * .35 + (boosting ? 6 : 0); camera.fov += (fov - camera.fov) * .08; camera.updateProjectionMatrix();
+  // landmarks
   for (const d of D) { const dist = Math.hypot(d.pos[0] - drv.x, d.pos[1] - drv.z);
-    if (dist < 24 && !drv.seen[d.id]) { drv.seen[d.id] = true; openPanel(d.id); bounce(d.id); }
+    if (dist < 24 && !drv.seen[d.id]) { drv.seen[d.id] = true; openPanel(d.id); bounce(d.id);
+      if (!drv.visited[d.id]) { drv.visited[d.id] = true; arrows[d.id].visible = false; blip(660, .15); setTimeout(() => blip(880, .2), 120);
+        const n = Object.keys(drv.visited).length; showToast(n < D.length ? 'Landmark found: ' + NAMES[d.id] + ' (' + n + '/' + D.length + ')' : 'All landmarks visited!', n === D.length);
+        if (n === D.length) winCheck(); } }
     if (dist > 34) drv.seen[d.id] = false; }
+  // coins
+  COINS.forEach(c => { if (!c.got && Math.hypot(c.x - drv.x, c.z - drv.z) < 3.8) { c.got = true; c.pop = 1; drv.coins++; blip(988, .08, 'square', .07); setTimeout(() => blip(1319, .14, 'square', .07), 70);
+    if (drv.coins === COINS.length) { showToast('All coins collected!', true); winCheck(); } } });
+  // engine
+  if (snd.gain && snd.on) { const sp = Math.abs(drv.v); snd.eng[0].frequency.value = 55 + sp * 4.2 + (boosting ? 40 : 0); snd.eng[1].frequency.value = 55 + sp * 4.2; snd.filt.frequency.value = 400 + sp * 30; snd.gain.gain.value = .025 + Math.min(.05, sp / 900); }
+  // hud
+  $('#kmh').textContent = Math.round(Math.abs(drv.v) * 3.6); $('#nbar').style.width = (drv.nitro * 100) + '%';
+  $('#ccount').textContent = drv.coins + '/' + COINS.length; $('#lcount').textContent = Object.keys(drv.visited).length + '/' + D.length;
+  drawMap();
 }
+function winCheck(){ if (drv.done) return; if (drv.coins === COINS.length && Object.keys(drv.visited).length === D.length) { drv.done = true;
+  setTimeout(() => { showToast('You explored all of Pranjal City! Now let us talk.', true); confetti(); confetti(); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => blip(f, .3, 'triangle', .12), i * 140)); setTimeout(() => openPanel('contact'), 1800); }, 900); } }
+function coinsStep(dt, el){ if (!coins.visible) return;
+  COINS.forEach((c, i) => { let s = 1; if (c.got) { c.pop = Math.max(0, c.pop - dt * 3); s = c.pop * 1.6; }
+    dm.position.set(c.x, 2.2 + Math.sin(el * 3 + i) * .4 + (c.got ? (1 - c.pop) * 4 : 0), c.z); dm.rotation.set(0, el * 3 + i, 0); dm.scale.setScalar(Math.max(.0001, s)); dm.updateMatrix(); coins.setMatrixAt(i, dm.matrix);
+    dm.scale.setScalar(Math.max(.0001, s * 1.12)); dm.updateMatrix(); coinsOut.setMatrixAt(i, dm.matrix); });
+  coins.instanceMatrix.needsUpdate = coinsOut.instanceMatrix.needsUpdate = true;
+  Object.values(arrows).forEach((a, i) => { a.position.y = landmarks[D[i].id].top + 14 + Math.sin(el * 3 + i) * 1.5; a.rotation.y = el * 2; }); }
+function puffStep(dt){ puffs.forEach(p => { if (!p.visible) return; p.userData.life -= dt * 1.4; if (p.userData.life <= 0) { p.visible = false; return; }
+  const l = p.userData.life; p.scale.setScalar((1.6 - l) * p.userData.big); p.position.y += dt * 2; p.material.opacity = l * .8; }); }
 
 /* ---------------- labels ---------------- */
 const labelsEl = $('#labels'), labelEls = {};
@@ -761,7 +891,8 @@ function loop(){
   blimp.position.set(Math.cos(-el * .06 + 2) * 95, 66 + Math.sin(el * .5) * 3, Math.sin(-el * .06 + 2) * 95); blimp.rotation.y = el * .06 - 2 + Math.PI;
   blimp.userData.banner.rotation.y = Math.sin(el * 2) * .08;
   BOARDS.forEach(b => { if (b.g) b.g.position.y = Math.max(0, Math.sin(el * 1.5 + b.g.userData.ph) * .2); });
-  if (drv.on) { driveStep(dt); applyView(); } else { applyView(); controls.update(); }
+  coinsStep(dt, el); puffStep(dt); player.userData.head.intensity = drv.on ? night * 60 : 0;
+  if (drv.on) { driveStep(dt, el); applyView(); } else { applyView(); controls.update(); }
   renderer.render(scene, camera); updateLabels(el);
   requestAnimationFrame(loop);
 }
